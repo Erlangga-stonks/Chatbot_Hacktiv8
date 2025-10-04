@@ -15,6 +15,7 @@ const upload = multer();
 app.use(cors());
 // app.use(multer());
 app.use(express.json());
+app.use(express.static('public'));
 
 // Inisialisasi Endpoint
 // [HTTP method : GET, POST , PUT , PATCH , DELETE]
@@ -25,32 +26,61 @@ app.use(express.json());
 // .delete() --> utamanya Menghapus data yang didalam server
 
 // 1. Generate Text
-    app.post('/generate-text', //http://localhost:[PORT]/chat
+    app.post(
+        '/chat', //http://localhost:[PORT]/chat
             async(req, res) => {
             const {body} = req;
-            const {prompt} = body;
+            const {conversation} = body;
         
             // Guard Clause
-            if(!prompt || typeof prompt !== 'string'){
+            if(!conversation || !Array.isArray(conversation)){
                 res.status(400).json({
-                    message: "Prompt harus diisi dan berupa string!",
+                    message: "Percakapan harus valid!",
                     data: null,
                     success: false
                 });
                 return;
             }
+
+            const conversationIsValid = conversation.every((message) =>{
+                if(!message) return false; //message must truth
+                if(typeof message !== 'object' || Array.isArray(message)) return false; // message must be object, but not an array!
+                // message must contains only role and text 
+                const keys = Object.keys(message);
+                const keyLengthIsValid = keys.length === 2;
+                const keyContainsValidName = keys.every(key => ['role', 'text'].includes(key));
+                if(!keyLengthIsValid || !keyContainsValidName) return false;
+
+                // Role must 'user' | 'model'
+                const {role, text} = message;
+                const roleIsValid = ['user','model'].includes(role);
+                const textIsValid = typeof text === 'string';
+                if(!roleIsValid || !textIsValid) return false;
+
+                return true;
+            });
+
+
+            if(!conversationIsValid){
+                res.status(400).json({
+                    message: "Percakapan harus valid!",
+                    data: null,
+                    success: false
+                });
+                return;
+            }
+
+            const contents = conversation.map(({role, text}) => ({
+                role,
+                parts: [{text}]
+                
+            }));
         
             try {
                 // 3rd party API -- Google AI
                 const aiResponse = await ai.models.generateContent({
                     model : 'gemini-2.5-flash',
-                    contents: [
-                        {
-                            parts: [
-                                {text: prompt}
-                            ]
-                        }
-                    ]
+                    contents
                 });
 
                 res.status(200).json({
@@ -69,59 +99,6 @@ app.use(express.json());
         }
     );
 
-// 2.Generate From Image
-app.post('/generate-from-image', upload.single('image'), async (req, res) => {
-        try {
-            const { prompt } = req.body;
-            const imageBase64 = req.file.buffer.toString('base64');
-            const resp = await ai.models.generateContent({
-                model: GEMINI_MODEL,
-                contents: [
-                        { text: prompt },
-                        { inlineData: { mimeType: req.file.mimetype, data: imageBase64 } }
-                    ]
-                });
-                res.json({ result: extractText(resp) });
-        } catch (err) {
-            res.status (500).json({ error: err.message });
-        }
-});
-
-// 3. Gegenerate Uploaded Documents
-app.post('/generate-from-document', upload.single('document'), async (req, res) => {
-    try {
-    const { prompt } = req.body;
-    const imageBase64 = req.file.buffer.toString('base64');
-    const resp = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: [
-                { text: prompt || "Ringkas Dokumen Berikut : "},
-                { inlineData: { mimeType: req.file.mimetype, data: docBase64 } }
-            ]
-        });
-        res.json({ result: extractText(resp) });
-    } catch (err) {
-        res.status (500).json({ error: err.message });
-     }
-});
-
-// 4.Generate Uploaded Audio
-app.post('/generate-from-audio', upload.single('audio'), async (req, res) => {
-        try {
-            const { prompt } = req.body;
-            const imageBase64 = req.file.buffer.toString('base64');
-            const resp = await ai.models.generateContent({
-                model: GEMINI_MODEL,
-                contents: [
-                        { text: prompt || "Ringkas Audio Berikut : "},
-                        { inlineData: { mimeType: req.file.mimetype, data: audioBase64 } }
-                    ]
-                });
-                res.json({ result: extractText(resp) });
-        } catch (err) {
-            res.status (500).json({ error: err.message });
-        }
-});
 
 // Handler Testing Work or Not
 app.listen(3000, () => {
